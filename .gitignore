@@ -16,3 +16,6 @@ secrets.json
 *.ldf
 
 *.tsbuildinfo
+.env
+.env.*
+!.env.example

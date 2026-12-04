@@ -1,6 +1,8 @@
 
 using Microsoft.EntityFrameworkCore;
 using UrbanSignals.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
+using UrbanSignals.Infrastructure.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +33,10 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 
 builder.Services.AddDbContext<WorkerAuthDbContext>(options =>
     options.UseSqlServer(workerConnectionString));
+
+builder.Services.AddIdentity<ApplicationUser, IdentityRole<Guid>>()
+    .AddEntityFrameworkStores<ApplicationDbContext>()
+    .AddDefaultTokenProviders();
 
 builder.Services.AddCors(options =>
 {
