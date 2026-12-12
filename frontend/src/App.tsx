@@ -4,9 +4,10 @@ import {
   ChevronDown, ChevronRight, CircleHelp, Clock3, LayoutDashboard, Map as MapIcon,
   MapPin, Plus, Search, Settings, ShieldCheck, SlidersHorizontal, Sparkles,
   TrafficCone, TreePine, Trash2, X, Zap,
-} from 'lucide-react';
+} from 'lucide-react';  
 import { getReports, getCategories, getReportById, createReport, type ApiReport, type ApiCategory } from './api';
-
+import { login, register, getCurrentUser, logout, type AuthUser
+} from './auth';
 type Status = 'Нов сигнал' | 'В проверка' | 'Възложен' | 'В процес' | 'Решен' | 'Отхвърлен';
 type IconType = 'road' | 'light' | 'trash' | 'park';
 type Report = { id:string; title:string; category:string; address:string; date:string; status:Status; description:string; icon:IconType; color:string; x:number; y:number };
@@ -60,7 +61,14 @@ export default function App() {
   const [formCategory,setFormCategory]=useState('');
   const [formAddress,setFormAddress]=useState('');
   const [formDescription,setFormDescription]=useState('');
-
+const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => getCurrentUser());
+const [showAuth, setShowAuth] = useState(false);
+const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+const [authEmail, setAuthEmail] = useState('');
+const [authPassword, setAuthPassword] = useState('');
+const [authFullName, setAuthFullName] = useState('');
+const [authError, setAuthError] = useState('');
+const [authSubmitting, setAuthSubmitting] = useState(false);
   const loadData=async()=>{
     setLoading(true);
     setApiError('');
@@ -81,7 +89,83 @@ export default function App() {
   ),[reports,query,statusFilter]);
 
   const notify=(message:string)=>{setToast(message);window.setTimeout(()=>setToast(''),3200);};
+const openCreateReport = () => {
+  if (!currentUser) {
+    setAuthMode('login');
+    setAuthError('');
+    setShowAuth(true);
+    notify('Влез в профила си, за да подадеш сигнал.');
+    return;
+  }
 
+  setShowNew(true);
+};
+
+const handleAuthSubmit = async (event: FormEvent) => {
+  event.preventDefault();
+  setAuthError('');
+
+  if (!authEmail.trim() || !authPassword) {
+    setAuthError('Попълни имейл и парола.');
+    return;
+  }
+
+  if (authMode === 'register' && !authFullName.trim()) {
+    setAuthError('Въведи своето име и фамилия.');
+    return;
+  }
+
+  setAuthSubmitting(true);
+
+  try {
+    if (authMode === 'register') {
+      await register({
+        fullName: authFullName.trim(),
+        email: authEmail.trim(),
+        password: authPassword
+      });
+    }
+
+    const response = await login(authEmail.trim(), authPassword);
+
+    setCurrentUser(response.user);
+    setShowAuth(false);
+    setAuthEmail('');
+    setAuthPassword('');
+    setAuthFullName('');
+    setAuthError('');
+
+    notify(
+      authMode === 'register'
+        ? 'Регистрацията е успешна! Добре дошъл!'
+        : 'Влязохте успешно в профила си!'
+    );
+  } catch (error) {
+    setAuthError(
+      error instanceof Error
+        ? error.message
+        : 'Възникна грешка при автентикацията.'
+    );
+  } finally {
+    setAuthSubmitting(false);
+  }
+};
+
+const handleLogout = () => {
+  logout();
+  setCurrentUser(null);
+  setShowNew(false);
+  setShowAuth(false);
+  notify('Излязохте успешно от профила си.');
+};
+
+const userInitials = (name: string) =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(part => part[0]?.toUpperCase() ?? '')
+    .join('');
   const openReport=async(report:Report)=>{
     setSelected(report);
     try {
@@ -95,12 +179,15 @@ export default function App() {
     if(formTitle.trim().length<6||formDescription.trim().length<20||!formAddress.trim()||!formCategory){
       notify('Попълни заглавие, категория, адрес и описание (минимум 20 знака).');return;
     }
-    const userId=import.meta.env.VITE_DEMO_USER_ID;
-    if(!userId){notify('Липсва VITE_DEMO_USER_ID във frontend/.env');return;}
     setSubmitting(true);
     try {
-      await createReport({title:formTitle.trim(),description:formDescription.trim(),address:formAddress.trim(),categoryId:formCategory,createdByUserId:userId});
-      await loadData();
+      
+   await createReport({
+  title: formTitle.trim(),
+  description: formDescription.trim(),
+  address: formAddress.trim(),
+  categoryId: formCategory
+});
       setShowNew(false);
       setFormTitle('');setFormDescription('');setFormAddress('');
       notify('Сигналът е записан успешно в базата данни!');
@@ -130,12 +217,57 @@ export default function App() {
         <NavButton active={activeNav==='team'} onClick={()=>setActiveNav('team')} icon={<ShieldCheck/>} label="Служебно табло"/>
         <NavButton active={activeNav==='settings'} onClick={()=>setActiveNav('settings')} icon={<Settings/>} label="Настройки"/>
       </nav>
-      <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><CircleHelp size={18}/></div><strong>Нуждаеш се от помощ?</strong><p>Виж как работи платформата и как се проследява сигнал.</p><button onClick={()=>notify('Помощният раздел ще бъде реализиран в следващ етап.')}>Център за помощ <ChevronRight size={14}/></button></div><div className="profile"><div className="avatar">МД</div><div className="profile-copy"><strong>Мартин Димитров</strong><small>Демо потребител</small></div><button className="icon-btn" aria-label="Профил" onClick={()=>notify('Профилът и входът ще бъдат добавени в следващ етап.')}><ChevronDown size={16}/></button></div></div>
+      <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><CircleHelp size={18}/></div><strong>Нуждаеш се от помощ?</strong><p>Виж как работи платформата и как се проследява сигнал.</p><button onClick={()=>notify('Помощният раздел ще бъде реализиран в следващ етап.')}>Център за помощ <ChevronRight size={14}/></button></div><div className="profile">
+  <div className="avatar">
+    {currentUser ? userInitials(currentUser.fullName) : 'Г'}
+  </div>
+
+  <div className="profile-copy">
+    <strong>{currentUser?.fullName ?? 'Гост'}</strong>
+    <small>{currentUser?.email ?? 'Не сте влезли'}</small>
+  </div>
+
+  <button
+    className="icon-btn"
+    aria-label={currentUser ? 'Изход' : 'Вход'}
+    title={currentUser ? 'Изход от профила' : 'Вход'}
+    onClick={() => {
+      if (currentUser) {
+        handleLogout();
+      } else {
+        setAuthMode('login');
+        setAuthError('');
+        setShowAuth(true);
+      }
+    }}
+  >
+    <ChevronDown size={16}/>
+  </button>
+</div></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumb"><span>Градска среда</span><ChevronRight size={14}/><strong>{views[activeNav]}</strong></div><div className="top-actions"><div className="demo-pill"><i/>API РЕЖИМ</div><button className="icon-btn notification-btn" aria-label="Известия" onClick={()=>notify('Няма реализирани известия засега.')}><Bell size={18}/><i/></button><button className="top-avatar" aria-label="Потребител">МД</button></div></header>
+      <header className="topbar"><div className="breadcrumb"><span>Градска среда</span><ChevronRight size={14}/><strong>{views[activeNav]}</strong></div><div className="top-actions"><div className="demo-pill"><i/>API РЕЖИМ</div><button className="icon-btn notification-btn" aria-label="Известия" onClick={()=>notify('Няма реализирани известия засега.')}><Bell size={18}/><i/></button><button
+  className="top-avatar"
+  aria-label="Потребител"
+  title={currentUser?.fullName ?? 'Вход'}
+  onClick={() => {
+    if (currentUser) {
+      handleLogout();
+    } else {
+      setAuthMode('login');
+      setAuthError('');
+      setShowAuth(true);
+    }
+  }}
+>
+  {currentUser ? userInitials(currentUser.fullName) : 'ВХ'}
+</button></div></header>
       <div className="page-content">
-        <section className="page-heading"><div><div className="eyebrow"><Sparkles size={14}/> ПАНЕЛ НА ГРАДСКАТА СРЕДА</div><h1>{activeNav==='overview'?'Добре дошъл, Мартин':views[activeNav]}</h1><p>{activeNav==='overview'?'Ето какво се случва във вашия град днес.':'Прегледай подадените сигнали и текущия им статус.'}</p></div><button className="primary-btn" onClick={()=>setShowNew(true)}><Plus size={18}/> Подай сигнал</button></section>
+        <section className="page-heading"><div><div className="eyebrow"><Sparkles size={14}/> ПАНЕЛ НА ГРАДСКАТА СРЕДА</div><h1>
+  {activeNav === 'overview'
+    ? `Добре дошъл${currentUser ? ', ' + currentUser.fullName : ''}`
+    : views[activeNav]}
+</h1><p>{activeNav==='overview'?'Ето какво се случва във вашия град днес.':'Прегледай подадените сигнали и текущия им статус.'}</p></div><button className="primary-btn" onClick={openCreateReport}><Plus size={18}/> Подай сигнал</button></section>
         {apiError&&<div className="empty-state" style={{marginBottom:16}}>{apiError} <button onClick={()=>void loadData()}>Опитай отново</button></div>}
         <section className="stats-grid">
           <StatCard title="Общо сигнали" value={String(total)} note="в базата данни" icon={<AlertCircle/>} tint="blue" trend="API"/>
@@ -160,6 +292,145 @@ export default function App() {
       </div>
     </main>
     {selected&&<div className="modal-backdrop" onClick={()=>setSelected(null)}><section className="detail-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setSelected(null)} aria-label="Затвори"><X size={18}/></button><div className={`detail-icon ${selected.color}`}>{iconFor(selected.icon)}</div><div className="detail-id">{selected.id.slice(0,8)} · {selected.date}</div><h2>{selected.title}</h2><div className="detail-meta"><span className={`status-badge ${statusClass[selected.status]}`}><i/>{selected.status}</span><span>{selected.category}</span></div><p className="detail-description">{selected.description}</p><div className="detail-location"><MapPin size={17}/><div><strong>Местоположение</strong><span>{selected.address}</span></div></div><div className="detail-note"><Clock3 size={16}/><span>Статусът и основните данни са заредени от backend. Историята на промените ще бъде добавена в следващ етап.</span></div><button className="primary-btn wide-btn" onClick={()=>setSelected(null)}>Затвори</button></section></div>}
+    {showAuth && (
+  <div
+    className="modal-backdrop"
+    onClick={() => setShowAuth(false)}
+  >
+    <section
+      className="new-modal"
+      onClick={e => e.stopPropagation()}
+    >
+      <div className="modal-heading">
+        <div>
+          <span className="eyebrow">
+            URBANSIGNALS · ГРАЖДАНСКИ ПРОФИЛ
+          </span>
+
+          <h2>
+            {authMode === 'login'
+              ? 'Вход в профила'
+              : 'Създай профил'}
+          </h2>
+
+          <p>
+            {authMode === 'login'
+              ? 'Влез, за да подаваш и проследяваш сигнали.'
+              : 'Регистрирай се като гражданин в UrbanSignals.'}
+          </p>
+        </div>
+
+        <button
+          className="modal-close inline-close"
+          type="button"
+          onClick={() => setShowAuth(false)}
+          aria-label="Затвори"
+        >
+          <X size={18}/>
+        </button>
+      </div>
+
+      <div className="form-footer" style={{ justifyContent: 'flex-start', marginBottom: 16 }}>
+        <button
+          type="button"
+          className={authMode === 'login' ? 'primary-btn' : 'secondary-btn'}
+          onClick={() => {
+            setAuthMode('login');
+            setAuthError('');
+          }}
+        >
+          Вход
+        </button>
+
+        <button
+          type="button"
+          className={authMode === 'register' ? 'primary-btn' : 'secondary-btn'}
+          onClick={() => {
+            setAuthMode('register');
+            setAuthError('');
+          }}
+        >
+          Регистрация
+        </button>
+      </div>
+
+      <form onSubmit={handleAuthSubmit}>
+        {authMode === 'register' && (
+          <label>
+            Име и фамилия
+            <input
+              value={authFullName}
+              onChange={e => setAuthFullName(e.target.value)}
+              required
+              maxLength={100}
+              placeholder="Напр. Иван Иванов"
+            />
+          </label>
+        )}
+
+        <label>
+          Имейл адрес
+          <input
+            type="email"
+            value={authEmail}
+            onChange={e => setAuthEmail(e.target.value)}
+            required
+            placeholder="example@email.com"
+          />
+        </label>
+
+        <label>
+          Парола
+          <input
+            type="password"
+            value={authPassword}
+            onChange={e => setAuthPassword(e.target.value)}
+            required
+            minLength={6}
+            placeholder="Въведи паролата си"
+          />
+        </label>
+
+        {authError && (
+          <div
+            role="alert"
+            style={{
+              color: '#c84b4b',
+              background: '#fff0f0',
+              padding: '10px 12px',
+              borderRadius: 8,
+              fontSize: 11
+            }}
+          >
+            {authError}
+          </div>
+        )}
+
+        <div className="form-footer">
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => setShowAuth(false)}
+          >
+            Отказ
+          </button>
+
+          <button
+            className="primary-btn"
+            type="submit"
+            disabled={authSubmitting}
+          >
+            {authSubmitting
+              ? 'Моля, изчакай...'
+              : authMode === 'login'
+                ? 'Влез в профила'
+                : 'Създай профил'}
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+)}
     {showNew&&<div className="modal-backdrop" onClick={()=>setShowNew(false)}><section className="new-modal" onClick={e=>e.stopPropagation()}><div className="modal-heading"><div><span className="eyebrow">НОВ СИГНАЛ</span><h2>Съобщи за проблем</h2><p>Сигналът ще бъде записан в базата данни.</p></div><button className="modal-close inline-close" onClick={()=>setShowNew(false)} aria-label="Затвори"><X size={18}/></button></div><form onSubmit={submitReport}><label>Заглавие <input value={formTitle} onChange={e=>setFormTitle(e.target.value)} minLength={6} maxLength={120} required placeholder="Напр. Повреден тротоар пред блок 12"/></label><label>Категория <select value={formCategory} onChange={e=>setFormCategory(e.target.value)} required>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Адрес или ориентир <input value={formAddress} onChange={e=>setFormAddress(e.target.value)} required maxLength={200} placeholder="Улица, номер или близък обект"/></label><label>Описание <textarea value={formDescription} onChange={e=>setFormDescription(e.target.value)} minLength={20} maxLength={3000} rows={4} required placeholder="Опиши какво се е случило и какъв е рискът..."/><small className="field-hint">Минимум 20 знака.</small></label><div className="form-footer"><button type="button" className="secondary-btn" onClick={()=>setShowNew(false)}>Отказ</button><button className="primary-btn" type="submit" disabled={submitting}><Plus size={17}/>{submitting?'Изпращане...':'Подай сигнал'}</button></div></form></section></div>}
     {toast&&<div role="status" className="toast"><CheckCircle2 size={17}/>{toast}</div>}
   </div>;

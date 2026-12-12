@@ -1,3 +1,6 @@
+
+import { getToken } from './auth';
+
 const API_URL = import.meta.env.VITE_API_URL;
 
 export type ApiCategory = {
@@ -16,31 +19,53 @@ export type ApiReport = {
   category: string;
 };
 
+async function apiFetch(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<Response> {
+  const token = getToken();
+
+  const headers = new Headers(options.headers);
+
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  return fetch(`${API_URL}${endpoint}`, {
+    ...options,
+    headers,
+  });
+}
+
 export async function getReports(): Promise<ApiReport[]> {
-  const response = await fetch(`${API_URL}/reports`);
+  const response = await apiFetch('/reports');
 
   if (!response.ok) {
-    throw new Error("Неуспешно зареждане на сигналите.");
+    throw new Error('Неуспешно зареждане на сигналите.');
   }
 
   return response.json();
 }
 
 export async function getCategories(): Promise<ApiCategory[]> {
-  const response = await fetch(`${API_URL}/categories`);
+  const response = await apiFetch('/categories');
 
   if (!response.ok) {
-    throw new Error("Неуспешно зареждане на категориите.");
+    throw new Error('Неуспешно зареждане на категориите.');
   }
 
   return response.json();
 }
 
 export async function getReportById(id: string) {
-  const response = await fetch(`${API_URL}/reports/${id}`);
+  const response = await apiFetch(`/reports/${id}`);
 
   if (!response.ok) {
-    throw new Error("Неуспешно зареждане на сигнала.");
+    throw new Error('Неуспешно зареждане на сигнала.');
   }
 
   return response.json();
@@ -51,13 +76,9 @@ export async function createReport(data: {
   description: string;
   address: string;
   categoryId: string;
-  createdByUserId: string;
 }) {
-  const response = await fetch(`${API_URL}/reports`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+  const response = await apiFetch('/reports', {
+    method: 'POST',
     body: JSON.stringify({
       ...data,
       latitude: null,
@@ -69,7 +90,7 @@ export async function createReport(data: {
     const error = await response.json().catch(() => null);
 
     throw new Error(
-      error?.message || "Неуспешно подаване на сигнала."
+      error?.message || 'Неуспешно подаване на сигнал.'
     );
   }
 

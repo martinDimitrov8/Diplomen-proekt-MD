@@ -1,3 +1,6 @@
+
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using UrbanSignals.Api.DTOs.Reports;
@@ -91,11 +94,23 @@ public class ReportsController(ApplicationDbContext db) : ControllerBase
     }
 
     // POST: api/reports
+    [Authorize(Roles = "Citizen")]
     [HttpPost]
     public async Task<IActionResult> Create(
         [FromBody] CreateReportRequest request,
         CancellationToken cancellationToken)
     {
+        // Get the authenticated user's ID from the JWT token
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (!Guid.TryParse(userIdValue, out var userId))
+        {
+            return Unauthorized(new
+            {
+                message = "Invalid user identity."
+            });
+        }
+
         // Validate coordinates
         if (request.Latitude.HasValue &&
             (request.Latitude.Value < -90 ||
@@ -131,17 +146,17 @@ public class ReportsController(ApplicationDbContext db) : ControllerBase
             });
         }
 
-        // Check whether the citizen exists
+        // Check whether the authenticated user exists
         var userExists = await db.Users
             .AnyAsync(
-                x => x.Id == request.CreatedByUserId,
+                x => x.Id == userId,
                 cancellationToken);
 
         if (!userExists)
         {
-            return BadRequest(new
+            return Unauthorized(new
             {
-                message = "The selected user does not exist."
+                message = "The authenticated user does not exist."
             });
         }
 
@@ -154,7 +169,7 @@ public class ReportsController(ApplicationDbContext db) : ControllerBase
             Latitude = request.Latitude,
             Longitude = request.Longitude,
             CategoryId = request.CategoryId,
-            CreatedByUserId = request.CreatedByUserId,
+            CreatedByUserId = userId,
             Status = ReportStatus.Submitted,
             CreatedAtUtc = DateTime.UtcNow
         };

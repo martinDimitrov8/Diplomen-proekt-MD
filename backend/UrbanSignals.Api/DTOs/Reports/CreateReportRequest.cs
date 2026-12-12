@@ -1,3 +1,4 @@
+
 using System.ComponentModel.DataAnnotations;
 
 namespace UrbanSignals.Api.DTOs.Reports;
@@ -23,7 +24,4 @@ public class CreateReportRequest
 
     [Required]
     public Guid CategoryId { get; set; }
-
-    [Required]
-    public Guid CreatedByUserId { get; set; }
 }
