@@ -5,9 +5,18 @@ import {
   MapPin, Plus, Search, Settings, ShieldCheck, SlidersHorizontal, Sparkles,
   TrafficCone, TreePine, Trash2, X, Zap,
 } from 'lucide-react';  
-import { getReports, getCategories, getReportById, createReport, type ApiReport, type ApiCategory } from './api';
-import { login, register, getCurrentUser, logout, type AuthUser
-} from './auth';
+import {
+  getReports,
+  getCategories,
+  getReportById,
+  createReport,
+  getComments,
+  createComment,
+  type ApiReport,
+  type ApiCategory,
+  type ApiComment,
+} from './api';
+import { login, register, getCurrentUser, logout, type AuthUser } from './auth';
 type Status = 'Нов сигнал' | 'В проверка' | 'Възложен' | 'В процес' | 'Решен' | 'Отхвърлен';
 type IconType = 'road' | 'light' | 'trash' | 'park';
 type Report = { id:string; title:string; category:string; address:string; date:string; status:Status; description:string; icon:IconType; color:string; x:number; y:number };
@@ -45,6 +54,10 @@ const mapReport = (r:ApiReport,index:number):Report => {
 };
 
 export default function App() {
+  const [comments, setComments] = useState<ApiComment[]>([]);
+const [commentText, setCommentText] = useState('');
+const [commentsLoading, setCommentsLoading] = useState(false);
+const [commentSubmitting, setCommentSubmitting] = useState(false);
   const [reports,setReports]=useState<Report[]>([]);
   const [categories,setCategories]=useState<ApiCategory[]>([]);
   const [loading,setLoading]=useState(true);
@@ -166,13 +179,66 @@ const userInitials = (name: string) =>
     .slice(0, 2)
     .map(part => part[0]?.toUpperCase() ?? '')
     .join('');
-  const openReport=async(report:Report)=>{
-    setSelected(report);
-    try {
-      const details=await getReportById(report.id);
-      setSelected(current=>current?.id===report.id?{...current,description:details.description??current.description}:current);
-    } catch { /* List view remains usable if detail request fails. */ }
-  };
+  const openReport = async (report: Report) => {
+  setSelected(report);
+  setComments([]);
+  setCommentText('');
+  setCommentsLoading(true);
+
+  try {
+    const [details, reportComments] = await Promise.all([
+      getReportById(report.id),
+      getComments(report.id),
+    ]);
+
+    setSelected(current =>
+      current?.id === report.id
+        ? {
+            ...current,
+            description: details.description ?? current.description,
+          }
+        : current
+    );
+
+    setComments(reportComments);
+  } catch (error) {
+    notify(
+      error instanceof Error
+        ? error.message
+        : 'Неуспешно зареждане на подробностите.'
+    );
+  } finally {
+    setCommentsLoading(false);
+  }
+};
+const submitComment = async (event: FormEvent) => {
+  event.preventDefault();
+
+  if (!selected || !commentText.trim()) {
+    return;
+  }
+
+  setCommentSubmitting(true);
+
+  try {
+    const newComment = await createComment(
+      selected.id,
+      commentText.trim()
+    );
+
+    setComments(current => [...current, newComment]);
+    setCommentText('');
+    notify('Коментарът е добавен успешно!');
+  } catch (error) {
+    notify(
+      error instanceof Error
+        ? error.message
+        : 'Неуспешно добавяне на коментар.'
+    );
+  } finally {
+    setCommentSubmitting(false);
+  }
+};
 
   const submitReport=async(event:FormEvent)=>{
     event.preventDefault();
@@ -291,7 +357,48 @@ const userInitials = (name: string) =>
         <footer className="footer"><span>© 2026 UrbanSignals · Дипломен проект</span><span><i/> API · свързан с база данни</span><button onClick={()=>notify('Версия на прототипа: 0.2.0')}>Версия 0.2.0</button></footer>
       </div>
     </main>
-    {selected&&<div className="modal-backdrop" onClick={()=>setSelected(null)}><section className="detail-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setSelected(null)} aria-label="Затвори"><X size={18}/></button><div className={`detail-icon ${selected.color}`}>{iconFor(selected.icon)}</div><div className="detail-id">{selected.id.slice(0,8)} · {selected.date}</div><h2>{selected.title}</h2><div className="detail-meta"><span className={`status-badge ${statusClass[selected.status]}`}><i/>{selected.status}</span><span>{selected.category}</span></div><p className="detail-description">{selected.description}</p><div className="detail-location"><MapPin size={17}/><div><strong>Местоположение</strong><span>{selected.address}</span></div></div><div className="detail-note"><Clock3 size={16}/><span>Статусът и основните данни са заредени от backend. Историята на промените ще бъде добавена в следващ етап.</span></div><button className="primary-btn wide-btn" onClick={()=>setSelected(null)}>Затвори</button></section></div>}
+    {selected&&<div className="modal-backdrop" onClick={()=>setSelected(null)}><section className="detail-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setSelected(null)} aria-label="Затвори"><X size={18}/></button><div className={`detail-icon ${selected.color}`}>{iconFor(selected.icon)}</div><div className="detail-id">{selected.id.slice(0,8)} · {selected.date}</div><h2>{selected.title}</h2><div className="detail-meta"><span className={`status-badge ${statusClass[selected.status]}`}><i/>{selected.status}</span><span>{selected.category}</span></div><p className="detail-description">{selected.description}</p><div className="detail-location"><MapPin size={17}/><div><strong>Местоположение</strong><span>{selected.address}</span></div></div><div className="detail-note"><Clock3 size={16}/><span>Статусът и основните данни са заредени от backend. Историята на промените ще бъде добавена в следващ етап.</span></div><section className="comments-section">
+  <h3>Коментари ({comments.length})</h3>
+
+  {commentsLoading ? (
+    <p>Зареждане на коментарите...</p>
+  ) : comments.length === 0 ? (
+    <p>Все още няма коментари.</p>
+  ) : (
+    <div className="comments-list">
+      {comments.map(comment => (
+        <article className="comment-item" key={comment.id}>
+          <p>{comment.body}</p>
+          <small>
+            {new Date(comment.createdAtUtc).toLocaleString('bg-BG')}
+          </small>
+        </article>
+      ))}
+    </div>
+  )}
+
+  {currentUser ? (
+    <form className="comment-form" onSubmit={submitComment}>
+      <textarea
+        value={commentText}
+        onChange={event => setCommentText(event.target.value)}
+        placeholder="Напиши коментар..."
+        maxLength={1500}
+        required
+      />
+
+      <button
+        className="primary-btn wide-btn"
+        type="submit"
+        disabled={commentSubmitting || !commentText.trim()}
+      >
+        {commentSubmitting ? 'Публикуване...' : 'Публикувай коментар'}
+      </button>
+    </form>
+  ) : (
+    <p>Влез в профила си, за да публикуваш коментар.</p>
+  )}
+</section><button className="primary-btn wide-btn" onClick={()=>setSelected(null)}>Затвори</button></section></div>}
     {showAuth && (
   <div
     className="modal-backdrop"

@@ -96,3 +96,42 @@ export async function createReport(data: {
 
   return response.json();
 }
+
+export type ApiComment = {
+  id: string;
+  body: string;
+  createdAtUtc: string;
+};
+
+export async function getComments(reportId: string): Promise<ApiComment[]> {
+  const response = await apiFetch(`/reports/${reportId}/comments`);
+
+  if (!response.ok) {
+    throw new Error('Неуспешно зареждане на коментарите.');
+  }
+
+  return response.json();
+}
+
+export async function createComment(
+  reportId: string,
+  body: string
+): Promise<ApiComment> {
+  const response = await apiFetch(`/reports/${reportId}/comments`, {
+    method: 'POST',
+    body: JSON.stringify({ body }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.message || 'Неуспешно добавяне на коментар.');
+  }
+
+  const result = await response.json();
+
+  return {
+    id: result.id,
+    body: result.body,
+    createdAtUtc: result.createdAtUtc,
+  };
+}
