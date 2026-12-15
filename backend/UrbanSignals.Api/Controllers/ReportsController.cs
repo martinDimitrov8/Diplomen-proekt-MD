@@ -1,4 +1,4 @@
-
+using UrbanSignals.Domain.Services;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -173,11 +173,24 @@ public class ReportsController(ApplicationDbContext db) : ControllerBase
             Status = ReportStatus.Submitted,
             CreatedAtUtc = DateTime.UtcNow
         };
+// Add the report
+db.Reports.Add(report);
 
-        db.Reports.Add(report);
+// Create initial status history
+var initialHistory = ReportStatusHistoryWorkflow.Create(
+    report.Id,
+    oldStatus: null,
+    newStatus: ReportStatus.Submitted,
+    changedByUserId: userId,
+    changedByType: ActorType.Citizen,
+    note: "Сигналът е създаден."
+);
 
-        await db.SaveChangesAsync(cancellationToken);
+// Add history to the report
+report.StatusHistory.Add(initialHistory);
 
+// Save report and history together
+await db.SaveChangesAsync(cancellationToken);
         return CreatedAtAction(
             nameof(GetById),
             new { id = report.Id },
@@ -194,123 +207,123 @@ public class ReportsController(ApplicationDbContext db) : ControllerBase
                 report.CreatedAtUtc
             });
     }
-}
 
-using System.ComponentModel.DataAnnotations;
-using UrbanSignals.Domain.Entities;
-using Xunit;
+    // PATCH: api/reports/{id}/status
+    [Authorize(Roles = "Operator,Administrator")]
+    [HttpPatch("{id:guid}/status")]
+    public async Task<IActionResult> ChangeStatus(
+        Guid id,
+        [FromBody] ChangeReportStatusRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
 
-namespace UrbanSignals.Tests;
+        if (!Guid.TryParse(userIdValue, out var userId))
+        {
+            return Unauthorized(new
+            {
+                message = "Invalid user identity."
+            });
+        }
 
-public class SmokeTests
+        var userExists = await db.Users
+            .AnyAsync(x => x.Id == userId, cancellationToken);
+
+        if (!userExists)
+        {
+            return Unauthorized(new
+            {
+                message = "The authenticated user does not exist."
+            });
+        }
+
+        var report = await db.Reports
+            .Include(x => x.StatusHistory)
+            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+        if (report is null)
+        {
+            return NotFound(new
+            {
+                message = "Report not found."
+            });
+        }
+
+        var oldStatus = report.Status;
+        var nowUtc = DateTime.UtcNow;
+
+        var statusChanged = ReportWorkflow.TryChangeStatus(
+            report,
+            request.NewStatus,
+            nowUtc);
+
+        if (!statusChanged)
+        {
+            return BadRequest(new
+            {
+                message = "This status transition is not allowed."
+            });
+        }
+
+        var actorType = User.IsInRole("Administrator")
+    ? ActorType.Administrator
+    : ActorType.Operator;
+
+    var history = ReportStatusHistoryWorkflow.Create(
+        report.Id,
+        oldStatus,
+        request.NewStatus,
+        userId,
+        actorType,
+        request.Note,
+        nowUtc);
+
+        report.StatusHistory.Add(history);
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            message = "Report status updated successfully.",
+            report.Id,
+            OldStatus = oldStatus,
+            NewStatus = report.Status,
+            report.UpdatedAtUtc
+        });
+    }
+// GET: api/reports/{id}/history
+[HttpGet("{id:guid}/history")]
+public async Task<IActionResult> GetHistory(
+    Guid id,
+    CancellationToken cancellationToken)
 {
-    [Fact]
-    public void NewReport_DefaultStatus_IsSubmitted()
+    var reportExists = await db.Reports
+        .AnyAsync(x => x.Id == id, cancellationToken);
+
+    if (!reportExists)
     {
-        var report = new Report();
-
-        Assert.Equal(ReportStatus.Submitted, report.Status);
-    }
-
-    [Fact]
-    public void NewAssignment_DefaultStatus_IsPending()
-    {
-        var assignment = new Assignment();
-
-        Assert.Equal(AssignmentStatus.Pending, assignment.Status);
-    }
-
-    [Fact]
-    public void NewReport_Collections_AreInitialized()
-    {
-        var report = new Report();
-
-        Assert.NotNull(report.Images);
-        Assert.NotNull(report.StatusHistory);
-        Assert.NotNull(report.Assignments);
-        Assert.NotNull(report.Comments);
-    }
-
-    [Fact]
-    public void NewReport_CreatedAtUtc_IsSet()
-    {
-        var before = DateTime.UtcNow;
-        var report = new Report();
-        var after = DateTime.UtcNow;
-
-        Assert.InRange(report.CreatedAtUtc, before, after);
-    }
-
-    [Fact]
-    public void NewCategory_DefaultIsActive_IsTrue()
-    {
-        var category = new ReportCategory();
-
-        Assert.True(category.IsActive);
-    }
-
-    [Fact]
-    public void ValidReport_PassesValidation()
-    {
-        var report = new Report
+        return NotFound(new
         {
-            Title = "Дупка на улицата",
-            Description = "Има голяма дупка на пътното платно, която създава опасност за автомобилите.",
-            Address = "гр. София, ул. Витоша"
-        };
-
-        var results = new List<ValidationResult>();
-
-        var isValid = Validator.TryValidateObject(
-            report,
-            new ValidationContext(report),
-            results,
-            validateAllProperties: true);
-
-        Assert.True(isValid);
+            message = "Report not found."
+        });
     }
 
-    [Fact]
-    public void Report_WithShortDescription_FailsValidation()
-    {
-        var report = new Report
+    var history = await db.Set<ReportStatusHistory>()
+        .AsNoTracking()
+        .Where(x => x.ReportId == id)
+        .OrderBy(x => x.ChangedAtUtc)
+        .Select(x => new ReportStatusHistoryResponse
         {
-            Title = "Проблем",
-            Description = "Твърде кратко",
-            Address = "гр. София"
-        };
+            Id = x.Id,
+            OldStatus = x.OldStatus,
+            NewStatus = x.NewStatus,
+            ChangedByUserId = x.ChangedByUserId,
+            ChangedByType = x.ChangedByType,
+            ChangedAtUtc = x.ChangedAtUtc,
+            Note = x.Note
+        })
+        .ToListAsync(cancellationToken);
 
-        var results = new List<ValidationResult>();
-
-        var isValid = Validator.TryValidateObject(
-            report,
-            new ValidationContext(report),
-            results,
-            validateAllProperties: true);
-
-        Assert.False(isValid);
-        Assert.Contains(results, result =>
-            result.MemberNames.Contains(nameof(Report.Description)));
-    }
-
-    [Fact]
-    public void Report_WithoutTitle_FailsValidation()
-    {
-        var report = new Report
-        {
-            Title = "",
-            Description = "Това е достатъчно дълго описание на проблема.",
-            Address = "гр. София"
-        };
-
-        var results = new List<ValidationResult>();
-
-        var isValid = Validator.TryValidateObject(
-            report,
-            new ValidationContext(report),
-            results,
-            validateAllProperties: true);
-
-        Assert.False(isValid);
-    }
+    return Ok(history);
+}
 }
